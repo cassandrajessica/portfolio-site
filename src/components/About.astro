@@ -5,8 +5,9 @@
       the bottom half
    2. The split: the section pins (stays put) while you scroll. The words
       hold still for a moment first, then the two halves slide apart, top
-      half up and bottom half down. Scroll scrubs it, so scrolling back up
-      closes it again.
+      half up and bottom half down, while the content underneath grows in
+      and fades up. Once open, it stays pinned a little longer as a buffer.
+      Scroll scrubs it all, so scrolling back up closes it again.
    3. Underneath: a big photo with "Hi, I'm Cj", the stats, and three Mac
       style folders. Hovering a folder (tapping on phones) pulls out three
       photo cards that spread like a hand of cards, with a caption above.
@@ -45,9 +46,9 @@ const stats = [
 // ---------- Folders: edit the names and captions here ----------
 // "slug" is the image folder name inside src/assets/about/
 const folders = [
-  { slug: "puppies", label: "puppies", caption: "[ One line about your pups ]" },
-  { slug: "travel", label: "travel", caption: "[ Favorite place you've been ]" },
-  { slug: "hungry", label: "hungry?", caption: "[ What you're always ordering ]" },
+  { slug: "puppies", label: "puppies", caption: "Meet my 2 pups: Gunner & Lily :)" },
+  { slug: "travel", label: "travel", caption: "I love exploring new places!" },
+  { slug: "hungry", label: "hungry?", caption: "I'm a huge foodie :P" },
 ];
 
 // Finds every image in src/assets/about/<folder>/ and groups them by folder
@@ -85,7 +86,7 @@ const placeholderTints = ["#d9d6c8", "#e6c7bf", "#cfd3c4"];
   </div>
 
   <!-- ---------- The About view (sits underneath the cover) ---------- -->
-  <div class="about-view">
+  <div class="about-view" data-about-view>
     <div class="about-photo-wrap">
       <div class="about-photo" data-about-photo>
         {
@@ -190,9 +191,15 @@ const placeholderTints = ["#d9d6c8", "#e6c7bf", "#cfd3c4"];
   gsap.registerPlugin(ScrollTrigger);
 
   // Settings: tweak these to taste
-  const SPLIT_LENGTH = "+=130%"; // total scrolling while pinned (100% = one screen)
-  const HOLD = 0.3; // share of that scrolling where the words just sit still before splitting
-  const PHOTO_START_SCALE = 1.08; // the photo settles from this size to 1
+  // The pinned scroll is split into three parts, measured in "screens" of
+  // scrolling (1 = one full screen height):
+  const HOLD_BEFORE = 0.3; // words sit still, fully readable, before splitting
+  const SPLIT = 1; // the halves slide apart while the content grows in
+  const HOLD_AFTER = 0.4; // fully open, nothing moves: a buffer so a small
+  //                         scroll back up doesn't start closing it
+  const CONTENT_START_SCALE = 0.8; // the content grows from this size to 1
+  const CONTENT_START_OPACITY = 0; // ...and fades in from this opacity
+  const FADE_EASE = "power2.in"; // stays faded most of the split, then clears near the end
 
   const section = document.querySelector<HTMLElement>("[data-about]");
   const prefersReducedMotion = window.matchMedia(
@@ -204,14 +211,15 @@ const placeholderTints = ["#d9d6c8", "#e6c7bf", "#cfd3c4"];
     const cover = section.querySelector("[data-about-cover]");
     const top = section.querySelector("[data-cover-top]");
     const bottom = section.querySelector("[data-cover-bottom]");
-    const photo = section.querySelector("[data-about-photo]");
+    const content = section.querySelector("[data-about-view]");
 
     const split = gsap.timeline({
       defaults: { ease: "none" }, // scroll position drives it, so no easing
       scrollTrigger: {
         trigger: section,
         start: "top top", // when the section reaches the top of the screen
-        end: SPLIT_LENGTH,
+        // the total pinned scroll: all three parts added up
+        end: `+=${(HOLD_BEFORE + SPLIT + HOLD_AFTER) * 100}%`,
         pin: true, // holds the section in place while the halves slide
         // Follows the scroll exactly. (Lenis already smooths the scrolling;
         // extra smoothing here made the halves lag behind and the bottom
@@ -223,15 +231,33 @@ const placeholderTints = ["#d9d6c8", "#e6c7bf", "#cfd3c4"];
 
     split
       // 1. Hold: nothing moves, so "Curious about me?" is fully readable
-      .to({}, { duration: HOLD })
+      .to({}, { duration: HOLD_BEFORE })
+
       // 2. Split: the halves slide fully off screen (a little past the
-      //    edge, so no sliver is left showing)
-      .to(top, { yPercent: -102, duration: 1 - HOLD }, HOLD)
-      .to(bottom, { yPercent: 102, duration: 1 - HOLD }, HOLD)
-      .fromTo(photo, { scale: PHOTO_START_SCALE }, { scale: 1, duration: 1 - HOLD }, HOLD)
-      // 3. Fully open: hide the cover so it can't cover the section or
-      //    block clicks once the section starts scrolling again
-      .set(cover, { autoAlpha: 0 });
+      //    edge, so no sliver is left showing)...
+      .to(top, { yPercent: -102, duration: SPLIT }, HOLD_BEFORE)
+      .to(bottom, { yPercent: 102, duration: SPLIT }, HOLD_BEFORE)
+      //    ...while the content underneath grows in (power2.out: quick
+      //    at first, then settles gently into place)...
+      .fromTo(
+        content,
+        { scale: CONTENT_START_SCALE },
+        { scale: 1, duration: SPLIT, ease: "power2.out" },
+        HOLD_BEFORE
+      )
+      //    ...and fades up on its own, slower curve (see FADE_EASE)
+      .fromTo(
+        content,
+        { autoAlpha: CONTENT_START_OPACITY },
+        { autoAlpha: 1, duration: SPLIT, ease: FADE_EASE },
+        HOLD_BEFORE
+      )
+      //    Fully open: hide the cover so it can't block any clicks
+      .set(cover, { autoAlpha: 0 })
+
+      // 3. Buffer: stays open and still. Scrolling back up into this part
+      //    changes nothing, so the halves only close if you really mean it.
+      .to({}, { duration: HOLD_AFTER });
 
     // Pinning adds extra scroll space to the page, so every other scroll
     // animation re-measures its position after fonts and images load
@@ -300,6 +326,7 @@ const placeholderTints = ["#d9d6c8", "#e6c7bf", "#cfd3c4"];
     z-index: 0; /* keeps the folder layers inside the view, below the cover */
     display: grid;
     grid-template-columns: repeat(var(--grid-columns), 1fr); /* same columns as the background grid */
+    transform-origin: center 40%; /* grows in from just above the middle of the screen */
     min-height: 100svh;
     padding-block: clamp(5rem, 11svh, 7rem) var(--space-8);
   }
